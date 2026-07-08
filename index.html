@@ -1,0 +1,717 @@
+<!DOCTYPE html>
+<html lang="uk">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Борд GR активностей ХМАУ</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Playfair+Display:wght@600;700&display=swap&subset=cyrillic" rel="stylesheet">
+<script src="https://cdnjs.cloudflare.com/ajax/libs/react/18.2.0/umd/react.production.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/react-dom/18.2.0/umd/react-dom.production.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/babel-standalone/7.23.5/babel.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
+<style>
+  body { margin: 0; background: #F1EFE7; }
+  * { -webkit-tap-highlight-color: transparent; box-sizing: border-box; }
+  button, input, select { font-family: inherit; }
+</style>
+</head>
+<body>
+<div id="root"></div>
+
+<script type="text/babel" data-presets="react">
+const { useState, useEffect, useMemo, useCallback, useRef } = React;
+
+/* ═══════════════════════════════════════════════════════════════════
+   Без пароля/режиму власника: редагувати може будь-хто, хто відкрив борд.
+   Захист даних — простий: попередь керівників не вносити й не видаляти,
+   а собі час від часу зберігай свіжу копію (Excel / data.json) для відновлення.
+   Публікація на GitHub і далі працює лише з твоїм токеном (він у твоєму браузері).
+   ═══════════════════════════════════════════════════════════════════ */
+
+// ─── Тема в дусі cmaukraine.com (заміни hex, якщо матимеш брендбук) ───
+const T = {
+  bg: "#F1EFE7", card: "#FBFAF5", ink: "#152E28", muted: "#6E7A72",
+  line: "#DDD9CB", primary: "#1C4A3E", primarySoft: "#E4EBE6",
+  accent: "#C2472F", sans: "'Inter', system-ui, -apple-system, sans-serif",
+  serif: "'Playfair Display', Georgia, serif",
+};
+
+const OBJECTIVES = {
+  O1: { key: "O1", color: "#B08128", soft: "#F3EAD4", title: "Донорський портфель", target: 20 },
+  O2: { key: "O2", color: "#31648F", soft: "#E2EAF1", title: "Впізнаваність ХМА", target: 50 },
+  O3: { key: "O3", color: "#3E7D52", soft: "#E3EEE5", title: "Цільове патронатство", target: 30 },
+};
+const OBJ_KEYS = ["O1", "O2", "O3"];
+
+const MONTH_LIMIT = 40 * 60;
+const DAY_MAX = 8 * 60;          // до 8 год на день
+const DUR_MAX = 8 * 60;          // ліміт повзунка
+const CHART_H = 120;
+const LS_KEY = "cma-gr-board-site-v1";
+const LS_GH = "cma-gr-gh-cfg";
+
+const PERIODS = [
+  { id: "p1", n: 1, label: "Цикл 1 · 25.05–24.06", start: "2026-05-25", end: "2026-06-24" },
+  { id: "p2", n: 2, label: "Цикл 2 · 25.06–24.07", start: "2026-06-25", end: "2026-07-24" },
+  { id: "p3", n: 3, label: "Цикл 3 · 25.07–25.08", start: "2026-07-25", end: "2026-08-25" },
+];
+
+const MONTHS_UA = ["січ","лют","бер","кві","тра","чер","лип","сер","вер","жов","лис","гру"];
+
+function pad2(n) { return String(n).padStart(2, "0"); }
+function toISO(d) { return d.getFullYear() + "-" + pad2(d.getMonth()+1) + "-" + pad2(d.getDate()); }
+function allDays(startISO, endISO) {           // усі дні, включно з вихідними
+  const out = [];
+  const cur = new Date(startISO + "T00:00:00");
+  const end = new Date(endISO + "T00:00:00");
+  while (cur <= end) { out.push(toISO(cur)); cur.setDate(cur.getDate() + 1); }
+  return out;
+}
+function isWeekend(iso) { const d = new Date(iso + "T00:00:00").getDay(); return d === 0 || d === 6; }
+function fmt(mins) {
+  const h = Math.floor(mins/60), m = mins%60;
+  if (h && m) return h + " год " + m + " хв";
+  if (h) return h + " год";
+  return m + " хв";
+}
+function fmtH(mins) { return (Math.round((mins/60)*100)/100).toString().replace(".", ","); }
+function shortDate(iso) { const d = new Date(iso + "T00:00:00"); return d.getDate() + " " + MONTHS_UA[d.getMonth()]; }
+function fullDate(iso) {
+  const d = new Date(iso + "T00:00:00");
+  const names = ["Неділя","Понеділок","Вівторок","Середа","Четвер","П'ятниця","Субота"];
+  const months = ["січня","лютого","березня","квітня","травня","червня","липня","серпня","вересня","жовтня","листопада","грудня"];
+  return names[d.getDay()] + ", " + d.getDate() + " " + months[d.getMonth()];
+}
+function fmtStamp(ts) {
+  if (!ts) return "—";
+  const d = new Date(ts);
+  return d.toLocaleDateString("uk-UA") + " " + d.toLocaleTimeString("uk-UA", {hour:"2-digit", minute:"2-digit"});
+}
+function computeStats(entries, isoSet) {
+  let total = 0;
+  const byObj = { O1: 0, O2: 0, O3: 0 };
+  const byDay = {};
+  Object.entries(entries).forEach(([iso, list]) => {
+    if (!isoSet.has(iso)) return;
+    let dt = 0; const dObj = { O1: 0, O2: 0, O3: 0 };
+    list.forEach((e) => { total += e.mins; byObj[e.obj] += e.mins; dt += e.mins; dObj[e.obj] += e.mins; });
+    byDay[iso] = { total: dt, byObj: dObj };
+  });
+  return { total, byObj, byDay };
+}
+function encodePayload(str) { return btoa(unescape(encodeURIComponent(str))); }
+
+// ─── Сховище ───
+async function loadAll() {
+  let published = null, local = null;
+  try { const r = await fetch("data.json?nocache=" + Date.now()); if (r.ok) published = await r.json(); } catch (e) {}
+  try { const raw = localStorage.getItem(LS_KEY); if (raw) local = JSON.parse(raw); } catch (e) {}
+  const pu = (published && published.updatedAt) || 0;
+  const lu = (local && local.updatedAt) || 0;
+  const chosen = (lu > pu ? local : published) || { updatedAt: 0, entries: {} };
+  return { entries: chosen.entries || {}, updatedAt: chosen.updatedAt || 0, publishedAt: pu };
+}
+function saveLocal(entries, updatedAt) {
+  try { localStorage.setItem(LS_KEY, JSON.stringify({ updatedAt, entries })); } catch (e) {}
+}
+
+// ─── Excel-парсери ───
+function parseAnyDate(v) {
+  if (v instanceof Date && !isNaN(v)) return toISO(v);
+  if (typeof v === "number" && v > 20000) {
+    const ms = Math.round((v - 25569) * 86400 * 1000);
+    const d = new Date(ms);
+    return d.getUTCFullYear() + "-" + pad2(d.getUTCMonth()+1) + "-" + pad2(d.getUTCDate());
+  }
+  if (typeof v === "string") {
+    const s = v.trim();
+    let m = s.match(/^(\d{4})-(\d{1,2})-(\d{1,2})/);
+    if (m) return m[1] + "-" + pad2(m[2]) + "-" + pad2(m[3]);
+    m = s.match(/^(\d{1,2})[.\/](\d{1,2})[.\/](\d{4})/);
+    if (m) return m[3] + "-" + pad2(m[2]) + "-" + pad2(m[1]);
+  }
+  return null;
+}
+function parseObj(v) {
+  if (v == null) return null;
+  const s = String(v).trim().toUpperCase().replace(/О/g, "O");
+  const m = s.match(/O\s*([123])/);
+  return m ? "O" + m[1] : null;
+}
+
+// ─── GitHub-публікація (лише власник із токеном) ───
+async function ghPublish(cfg, payloadStr) {
+  const base = "https://api.github.com/repos/" + cfg.repo + "/contents/" + (cfg.path || "data.json");
+  const branch = cfg.branch || "main";
+  const headers = { Authorization: "token " + cfg.token, Accept: "application/vnd.github+json" };
+  let sha;
+  const g = await fetch(base + "?ref=" + encodeURIComponent(branch), { headers });
+  if (g.status === 200) { const j = await g.json(); sha = j.sha; }
+  else if (g.status !== 404) { throw new Error("Читання файлу: HTTP " + g.status); }
+  const body = { message: "Оновлення data.json " + new Date().toISOString(), content: encodePayload(payloadStr), branch };
+  if (sha) body.sha = sha;
+  const p = await fetch(base, { method: "PUT", headers: Object.assign({ "Content-Type": "application/json" }, headers), body: JSON.stringify(body) });
+  if (!p.ok) { const t = await p.text(); throw new Error("Запис: HTTP " + p.status + " " + t.slice(0, 160)); }
+}
+
+// ─── Стилі-помічники ───
+const btn = (bg, color, border) => ({
+  padding: "9px 16px", borderRadius: 8, border: border || "none",
+  background: bg, color: color, fontSize: 13, fontWeight: 600, cursor: "pointer", letterSpacing: "0.01em",
+});
+const kicker = { fontSize: 11, letterSpacing: "0.18em", textTransform: "uppercase", color: T.primary, fontWeight: 600 };
+const cardStyle = { background: T.card, border: "1px solid " + T.line, borderRadius: 4, padding: 20, marginBottom: 14 };
+
+// ═══════════════════════════════════════════════════════════════════
+function Board() {
+  const [entries, setEntries] = useState({});
+  const [updatedAt, setUpdatedAt] = useState(0);
+  const [publishedAt, setPublishedAt] = useState(0);
+  const [loaded, setLoaded] = useState(false);
+  const [scope, setScope] = useState("all");
+  const [openObj, setOpenObj] = useState(null);
+  const [focusDay, setFocusDay] = useState(null);
+  const [name, setName] = useState("");
+  const [obj, setObj] = useState("O2");
+  const [mins, setMins] = useState(60);
+  const [dateWarn, setDateWarn] = useState("");
+  const [lastAddedIso, setLastAddedIso] = useState(null);
+  const [ghCfg, setGhCfg] = useState(null);
+  const [ghOpen, setGhOpen] = useState(false);
+  const [publishing, setPublishing] = useState(false);
+  const chartRef = useRef(null);
+  const formRef = useRef(null);
+  const jsonFileRef = useRef(null);
+  const xlsxFileRef = useRef(null);
+  const [entryDate, setEntryDate] = useState(() => {
+    const t = toISO(new Date());
+    if (t < PERIODS[0].start) return PERIODS[0].start;
+    if (t > PERIODS[2].end) return PERIODS[2].end;
+    return t;
+  });
+
+  useEffect(() => {
+    loadAll().then((r) => {
+      setEntries(r.entries); setUpdatedAt(r.updatedAt); setPublishedAt(r.publishedAt); setLoaded(true);
+    });
+    try { const c = localStorage.getItem(LS_GH); if (c) setGhCfg(JSON.parse(c)); } catch (e) {}
+  }, []);
+
+  const mutate = useCallback((fn) => {
+    setEntries((prev) => {
+      const next = fn(prev);
+      const ts = Date.now();
+      setUpdatedAt(ts); saveLocal(next, ts);
+      return next;
+    });
+  }, []);
+
+  const range = useMemo(() => {
+    if (scope === "all") return { start: PERIODS[0].start, end: PERIODS[2].end, label: "Весь період · 25.05–25.08", file: "ves-period" };
+    const p = PERIODS.find((x) => x.id === scope);
+    return { start: p.start, end: p.end, label: p.label, file: "cykl-" + p.n, n: p.n };
+  }, [scope]);
+
+  const days = useMemo(() => allDays(range.start, range.end), [range]);
+  const daySet = useMemo(() => new Set(days), [days]);
+  const todayISO = toISO(new Date());
+
+  const prevPeriod = scope === "p2" ? PERIODS[0] : scope === "p3" ? PERIODS[1] : null;
+  const stats = useMemo(() => computeStats(entries, daySet), [entries, daySet]);
+  const prevStats = useMemo(() => {
+    if (!prevPeriod) return null;
+    return computeStats(entries, new Set(allDays(prevPeriod.start, prevPeriod.end)));
+  }, [entries, prevPeriod]);
+
+  useEffect(() => {
+    const el = chartRef.current;
+    if (!el) return;
+    const target = lastAddedIso || todayISO;
+    const idx = days.indexOf(target);
+    if (idx < 0) return;
+    el.scrollLeft = Math.max(0, idx * 12 - el.clientWidth / 2);
+  }, [days, lastAddedIso, loaded]);
+
+  const limit = scope === "all" ? MONTH_LIMIT * 3 : MONTH_LIMIT;
+  const maxObjMins = Math.max(stats.byObj.O1, stats.byObj.O2, stats.byObj.O3, 1);
+  const activeDaysCount = Object.keys(stats.byDay).length;
+  const hasUnpublished = updatedAt > publishedAt;
+  const daysWithEntries = days.filter((iso) => (entries[iso] || []).length > 0);
+
+  // ─── Мутації (лише власник) ───
+  const addEntryTo = (iso) => {
+    const trimmed = name.trim();
+    if (!trimmed || !iso) return;
+    const entry = { id: Date.now().toString(36) + Math.random().toString(36).slice(2, 6), name: trimmed, obj, mins };
+    mutate((prev) => { const next = Object.assign({}, prev); next[iso] = (prev[iso] || []).concat([entry]); return next; });
+    setLastAddedIso(iso); setName(""); setMins(60);
+  };
+  const removeEntry = (iso, id) => {
+    mutate((prev) => {
+      const list = (prev[iso] || []).filter((e) => e.id !== id);
+      const next = Object.assign({}, prev);
+      if (list.length) next[iso] = list; else delete next[iso];
+      return next;
+    });
+  };
+  const removeDay = (iso) => {
+    const n = (entries[iso] || []).length;
+    if (!n) return;
+    if (!window.confirm("Видалити всі активності за " + fullDate(iso) + " (" + n + " зап.)? Дію не можна скасувати.")) return;
+    mutate((prev) => { const next = Object.assign({}, prev); delete next[iso]; return next; });
+    if (focusDay === iso) setFocusDay(null);
+  };
+  const removeCycle = () => {
+    if (scope === "all") return;
+    const inCycle = days.filter((iso) => (entries[iso] || []).length);
+    const n = inCycle.reduce((s, iso) => s + entries[iso].length, 0);
+    if (!n) { window.alert("У цьому циклі немає активностей."); return; }
+    if (!window.confirm("Видалити ВСІ активності циклу " + range.n + "? Записів: " + n + ". Дію не можна скасувати.")) return;
+    mutate((prev) => { const next = Object.assign({}, prev); inCycle.forEach((iso) => { delete next[iso]; }); return next; });
+    setFocusDay(null);
+  };
+
+  // ─── data.json / Excel ───
+  const payloadStr = () => JSON.stringify({ updatedAt: updatedAt || Date.now(), entries }, null, 2);
+  const download = (blob, filename) => {
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a"); a.href = url; a.download = filename;
+    document.body.appendChild(a); a.click(); document.body.removeChild(a); URL.revokeObjectURL(url);
+  };
+  const exportJson = () => download(new Blob([payloadStr()], { type: "application/json" }), "data.json");
+  const importJson = (file) => {
+    const reader = new FileReader();
+    reader.onload = () => {
+      try {
+        const parsed = JSON.parse(reader.result);
+        if (parsed && parsed.entries) {
+          const ts = parsed.updatedAt || Date.now();
+          setEntries(parsed.entries); setUpdatedAt(ts); saveLocal(parsed.entries, ts);
+        } else window.alert("Файл не схожий на data.json цього борду.");
+      } catch (e) { window.alert("Не вдалося прочитати файл: " + e.message); }
+    };
+    reader.readAsText(file);
+  };
+  const exportXlsx = () => {
+    if (typeof XLSX === "undefined") { window.alert("Бібліотека Excel ще завантажується — спробуйте за секунду."); return; }
+    const rows = [];
+    days.forEach((iso) => { (entries[iso] || []).forEach((e) => { rows.push([iso.split("-").reverse().join("."), e.obj, e.name, e.mins]); }); });
+    const aoa = [["Дата", "Тип активності", "Назва активності", "Тривалість (хв)"]].concat(rows);
+    const ws = XLSX.utils.aoa_to_sheet(aoa);
+    ws["!cols"] = [{ wch: 12 }, { wch: 14 }, { wch: 55 }, { wch: 16 }];
+    const wb = XLSX.utils.book_new();
+    XLSX.utils.book_append_sheet(wb, ws, "Активності");
+    XLSX.writeFile(wb, "gr-aktyvnosti_" + range.file + ".xlsx");
+  };
+  const exportTemplate = () => {
+    if (typeof XLSX === "undefined") return;
+    const aoa = [["Дата", "Тип активності", "Назва активності", "Тривалість (хв)"],
+      ["08.07.2026", "O2", "Зустріч із ДОЗ Львівської ОВА", 120],
+      ["09.07.2026", "O1", "Підготовка концепт-ноти для донора", 90]];
+    const ws = XLSX.utils.aoa_to_sheet(aoa);
+    ws["!cols"] = [{ wch: 12 }, { wch: 14 }, { wch: 55 }, { wch: 16 }];
+    const wb = XLSX.utils.book_new();
+    XLSX.utils.book_append_sheet(wb, ws, "Шаблон");
+    XLSX.writeFile(wb, "shablon_gr_aktyvnostei.xlsx");
+  };
+  const importXlsx = (file) => {
+    if (typeof XLSX === "undefined") { window.alert("Бібліотека Excel ще завантажується."); return; }
+    const reader = new FileReader();
+    reader.onload = () => {
+      try {
+        const wb = XLSX.read(reader.result, { type: "array", cellDates: true });
+        const ws = wb.Sheets[wb.SheetNames[0]];
+        const raw = XLSX.utils.sheet_to_json(ws, { header: 1, defval: "" });
+        if (!raw.length) { window.alert("Файл порожній."); return; }
+        const header = raw[0].map((h) => String(h).toLowerCase());
+        const find = (words) => header.findIndex((h) => words.some((w) => h.indexOf(w) >= 0));
+        let ci = { date: find(["дат", "date"]), obj: find(["тип", "ціл", "цiл", "obj"]), name: find(["назв", "актив", "name"]), mins: find(["трив", "хв", "min"]) };
+        let body = raw.slice(1);
+        if (ci.date < 0 || ci.name < 0) { ci = { date: 0, obj: 1, name: 2, mins: 3 }; body = raw; }
+        if (ci.obj === ci.name && ci.obj >= 0) ci.name = find(["назв"]);
+        let ok = 0, skipped = 0; const reasons = []; const toAdd = {};
+        body.forEach((row, i) => {
+          if (!row || row.every((c) => String(c).trim() === "")) return;
+          const iso = parseAnyDate(row[ci.date]);
+          const o = parseObj(row[ci.obj]);
+          const nm = String(row[ci.name] || "").trim();
+          const mn = Math.round(Number(row[ci.mins]));
+          let why = null;
+          if (!iso) why = "незрозуміла дата";
+          else if (iso < PERIODS[0].start || iso > PERIODS[2].end) why = "дата поза періодом 25.05–25.08";
+          if (!why && !o) why = "тип має бути O1, O2 або O3";
+          if (!why && !nm) why = "порожня назва";
+          if (!why && (!isFinite(mn) || mn < 15 || mn > DUR_MAX)) why = "тривалість має бути 15–" + DUR_MAX + " хв";
+          if (why) { skipped++; if (reasons.length < 5) reasons.push("рядок " + (i + 2) + ": " + why); return; }
+          if (!toAdd[iso]) toAdd[iso] = [];
+          toAdd[iso].push({ id: Date.now().toString(36) + Math.random().toString(36).slice(2, 6) + i, name: nm, obj: o, mins: mn });
+          ok++;
+        });
+        if (ok) mutate((prev) => { const next = Object.assign({}, prev); Object.keys(toAdd).forEach((iso) => { next[iso] = (next[iso] || []).concat(toAdd[iso]); }); return next; });
+        window.alert("Імпорт завершено.\nДодано: " + ok + "\nПропущено: " + skipped + (reasons.length ? "\n\nПричини (перші):\n" + reasons.join("\n") : ""));
+      } catch (e) { window.alert("Не вдалося прочитати Excel: " + e.message); }
+    };
+    reader.readAsArrayBuffer(file);
+  };
+
+  // ─── Публікація ───
+  const publishGh = async () => {
+    if (!ghCfg || !ghCfg.repo || !ghCfg.token) { setGhOpen(true); return; }
+    setPublishing(true);
+    try {
+      const ts = updatedAt || Date.now();
+      await ghPublish(ghCfg, JSON.stringify({ updatedAt: ts, entries }, null, 2));
+      setPublishedAt(ts);
+      window.alert("Опубліковано! Керівники побачать оновлення за 1–2 хв.");
+    } catch (e) { window.alert("Не вдалося опублікувати: " + e.message + "\n\nПеревір репозиторій, гілку і токен у налаштуваннях."); }
+    setPublishing(false);
+  };
+  const saveGhCfg = (cfg) => { setGhCfg(cfg); try { localStorage.setItem(LS_GH, JSON.stringify(cfg)); } catch (e) {} };
+
+  if (!loaded) {
+    return <div style={{ minHeight: "60vh", display: "flex", alignItems: "center", justifyContent: "center", color: T.muted, fontFamily: T.sans }}>Завантаження борду…</div>;
+  }
+
+  const objActivities = openObj
+    ? days.flatMap((iso) => (entries[iso] || []).filter((e) => e.obj === openObj).map((e) => Object.assign({}, e, { iso }))).reverse()
+    : [];
+
+  const deltaView = (cur, prev) => {
+    const d = cur - prev;
+    if (d === 0) return <span style={{ color: T.muted }}>→ без змін</span>;
+    if (d > 0) return <span style={{ color: "#31648F", fontWeight: 700 }}>▲ +{fmt(d)}</span>;
+    return <span style={{ color: "#B08128", fontWeight: 700 }}>▼ −{fmt(-d)}</span>;
+  };
+
+  return (
+    <div style={{ minHeight: "100vh", background: T.bg, color: T.ink, fontFamily: T.sans, padding: "0 16px 64px" }}>
+      <div style={{ maxWidth: 980, margin: "0 auto" }}>
+
+        {/* Шапка */}
+        <div style={{ borderBottom: "1px solid " + T.ink, padding: "26px 0 18px", marginBottom: 20 }}>
+          <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", flexWrap: "wrap", gap: 10 }}>
+            <div>
+              <div style={kicker}>Christian Medical Association of Ukraine</div>
+              <h1 style={{ fontFamily: T.serif, fontSize: 38, lineHeight: 1.05, margin: "10px 0 8px", fontWeight: 700, letterSpacing: "-0.01em" }}>
+                Борд GR активностей ХМАУ
+              </h1>
+              <div style={{ color: T.muted, fontSize: 14 }}>
+                Strategic Relations &amp; Advocacy · 25.05 — 25.08.2026 · ліміт 40 год/цикл
+              </div>
+            </div>
+            <div style={{ fontFamily: T.serif, fontSize: 26, fontWeight: 700, color: T.primary, paddingTop: 4 }}>CMA</div>
+          </div>
+        </div>
+
+        {/* Свіжість опублікованих даних (кнопки збереження — у блоці 5 внизу) */}
+        <div style={{ fontSize: 13, color: T.muted, marginBottom: 14 }}>
+          Опубліковані дані станом на <b style={{ color: T.ink }}>{fmtStamp(publishedAt)}</b>
+          {hasUnpublished && <span style={{ color: "#8A6712", fontWeight: 700 }}> · є неопубліковані зміни</span>}
+        </div>
+
+        {/* Зріз */}
+        <div style={{ display: "flex", gap: 8, marginBottom: 16, flexWrap: "wrap" }}>
+          {[{ id: "all", label: "Весь період" }].concat(PERIODS.map((p) => ({ id: p.id, label: p.label }))).map((s) => (
+            <button key={s.id} onClick={() => { setScope(s.id); setOpenObj(null); setFocusDay(null); }}
+              style={{ padding: "8px 16px", borderRadius: 999, fontSize: 13, fontWeight: 600, cursor: "pointer",
+                border: "1px solid " + (scope === s.id ? T.primary : T.line),
+                background: scope === s.id ? T.primary : T.card, color: scope === s.id ? "#fff" : T.ink }}>
+              {s.label}
+            </button>
+          ))}
+        </div>
+
+        {/* ── БЛОК 1 · Час по цілях ── */}
+        <div style={cardStyle}>
+          <div style={{ display: "flex", justifyContent: "space-between", alignItems: "baseline", flexWrap: "wrap", gap: 6 }}>
+            <div style={kicker}>1 · Час по цілях · {range.label}</div>
+            <div style={{ fontSize: 13, color: stats.total > limit ? T.accent : T.muted }}>
+              Разом <b style={{ color: T.ink }}>{fmt(stats.total)}</b> із {limit / 60} год{stats.total > limit && " · перевищено"}
+              {prevStats && <span> · попередній цикл: {fmt(prevStats.total)} {deltaView(stats.total, prevStats.total)}</span>}
+            </div>
+          </div>
+
+          <div style={{ marginTop: 14, display: "flex", flexDirection: "column", gap: 8 }}>
+            {OBJ_KEYS.map((k) => {
+              const o = OBJECTIVES[k];
+              const m = stats.byObj[k];
+              const actualPct = stats.total ? Math.round((m / stats.total) * 100) : 0;
+              const isOpen = openObj === k;
+              return (
+                <button key={k} onClick={() => setOpenObj(isOpen ? null : k)}
+                  style={{ textAlign: "left", cursor: "pointer", background: isOpen ? o.soft : "transparent",
+                    border: "1px solid " + (isOpen ? o.color : "transparent"), borderRadius: 6, padding: "10px 12px" }}>
+                  <div style={{ display: "flex", justifyContent: "space-between", flexWrap: "wrap", gap: 4, marginBottom: 6 }}>
+                    <span style={{ fontSize: 14, fontWeight: 700, color: o.color }}>{k} · {o.title}</span>
+                    <span style={{ fontSize: 13 }}><b>{fmt(m)}</b> <span style={{ color: T.muted }}>· {actualPct}% (ціль {o.target}%)</span></span>
+                  </div>
+                  <div style={{ position: "relative", height: 16, background: "#E9E6DA", borderRadius: 3, overflow: "hidden" }}>
+                    <div style={{ position: "absolute", top: 0, left: 0, bottom: 0, width: ((m / maxObjMins) * 100) + "%", background: o.color, transition: "width .3s" }} />
+                    {stats.total > 0 && (
+                      <div style={{ position: "absolute", top: 0, bottom: 0, left: ((o.target / 100) * (stats.total / maxObjMins) * 100) + "%", width: 2, background: T.ink, opacity: 0.5 }} title={"Ціль " + o.target + "%"} />
+                    )}
+                  </div>
+                  {prevStats && (
+                    <div style={{ fontSize: 12, marginTop: 5, color: T.muted }}>
+                      vs попередній цикл ({fmt(prevStats.byObj[k])}): {deltaView(m, prevStats.byObj[k])}
+                    </div>
+                  )}
+                </button>
+              );
+            })}
+          </div>
+          {scope === "all" && <div style={{ fontSize: 12, color: T.muted, marginTop: 8 }}>Оберіть цикл 2 або 3, щоб порівняти з попереднім циклом.</div>}
+
+          {/* Активності під ціль */}
+          {openObj && (
+            <div style={{ marginTop: 12, borderTop: "1px solid " + T.line, paddingTop: 12 }}>
+              <div style={{ fontSize: 13, fontWeight: 700, color: OBJECTIVES[openObj].color, marginBottom: 8 }}>Активності під {openObj} · {OBJECTIVES[openObj].title}</div>
+              {objActivities.length === 0 ? (
+                <div style={{ color: T.muted, fontSize: 13 }}>Під цю ціль у вибраному зрізі активностей ще немає.</div>
+              ) : (
+                <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>
+                  {objActivities.map((e) => (
+                    <div key={e.id} style={{ display: "flex", alignItems: "center", gap: 10, background: OBJECTIVES[e.obj].soft, borderRadius: 6, padding: "8px 12px" }}>
+                      <span style={{ fontSize: 12, fontWeight: 700, color: T.muted, width: 56, flexShrink: 0 }}>{shortDate(e.iso)}</span>
+                      <div style={{ flex: 1, minWidth: 0, fontSize: 14, fontWeight: 600, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{e.name}</div>
+                      <span style={{ fontSize: 13, fontWeight: 700, flexShrink: 0 }}>{fmt(e.mins)}</span>
+                      <button onClick={() => removeEntry(e.iso, e.id)} title="Видалити цю активність"
+                        style={{ ...btn("transparent", T.accent, "1px solid " + T.accent), padding: "4px 9px", fontSize: 12, flexShrink: 0 }}>✕</button>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
+          )}
+        </div>
+
+        {/* ── БЛОК 2 · Навантаження по днях ── */}
+        <div style={cardStyle}>
+          <div style={{ display: "flex", justifyContent: "space-between", alignItems: "baseline", flexWrap: "wrap", gap: 6, marginBottom: 4 }}>
+            <div style={kicker}>2 · Навантаження по днях</div>
+            <div style={{ fontSize: 13, color: T.muted }}>
+              {activeDaysCount} дн. з активністю · сер. {activeDaysCount ? fmtH(stats.total / activeDaysCount) : 0} год/день
+            </div>
+          </div>
+          <div style={{ fontSize: 12, color: T.muted, marginBottom: 10 }}>Висота стовпця — години за день (шкала до 8 год). Вихідні позначені сірою рискою знизу. Клацніть день, щоб побачити активності.</div>
+
+          <div ref={chartRef} style={{ overflowX: "auto", paddingBottom: 4 }}>
+            <div style={{ display: "flex", alignItems: "flex-end", gap: 2, minWidth: days.length * 12 }}>
+              {days.map((iso) => {
+                const d = stats.byDay[iso];
+                const total = d ? d.total : 0;
+                const barPx = total ? Math.max(Math.min(total / DAY_MAX, 1) * CHART_H, 8) : 3;
+                const isSel = focusDay === iso;
+                const isToday = iso === todayISO;
+                const wknd = isWeekend(iso);
+                return (
+                  <button key={iso} onClick={() => setFocusDay(isSel ? null : iso)}
+                    title={fullDate(iso) + " · " + (total ? fmt(total) : "порожньо")}
+                    style={{ flex: "1 0 10px", display: "flex", flexDirection: "column", justifyContent: "flex-end", alignItems: "stretch",
+                      background: "transparent", border: "none", cursor: "pointer", padding: 0, height: CHART_H + 18,
+                      borderBottom: wknd ? "2px solid #C9C4B2" : "2px solid transparent" }}>
+                    {total > 0 && <div style={{ fontSize: 8, fontWeight: 700, textAlign: "center", color: total > DAY_MAX ? T.accent : T.muted, marginBottom: 2 }}>{fmtH(total)}</div>}
+                    <div style={{ height: barPx, background: total ? undefined : (wknd ? "#EAE7DA" : "#E4E1D3"), borderRadius: 2, overflow: "hidden",
+                      display: "flex", flexDirection: "column-reverse",
+                      outline: isSel ? "2px solid " + T.primary : isToday ? "2px solid #9DB8AC" : "none" }}>
+                      {total > 0 && OBJ_KEYS.map((k) => d.byObj[k] > 0 && (
+                        <div key={k} style={{ height: Math.round((d.byObj[k] / total) * barPx), background: OBJECTIVES[k].color }} />
+                      ))}
+                    </div>
+                  </button>
+                );
+              })}
+            </div>
+            <div style={{ display: "flex", gap: 2, minWidth: days.length * 12, marginTop: 4 }}>
+              {days.map((iso) => {
+                const isMon = new Date(iso + "T00:00:00").getDay() === 1;
+                return <div key={iso} style={{ flex: "1 0 10px", fontSize: 8, color: T.muted, textAlign: "center", whiteSpace: "nowrap" }}>{isMon ? shortDate(iso) : ""}</div>;
+              })}
+            </div>
+          </div>
+
+          <div style={{ display: "flex", gap: 14, marginTop: 10, flexWrap: "wrap" }}>
+            {OBJ_KEYS.map((k) => (
+              <span key={k} style={{ fontSize: 12, color: T.muted, display: "inline-flex", alignItems: "center", gap: 5 }}>
+                <span style={{ width: 10, height: 10, borderRadius: 2, background: OBJECTIVES[k].color, display: "inline-block" }} />
+                {k} · {OBJECTIVES[k].title}
+              </span>
+            ))}
+          </div>
+
+          {scope !== "all" && (
+            <div style={{ marginTop: 12, textAlign: "right" }}>
+              <button onClick={removeCycle} style={{ ...btn("transparent", T.accent, "1px solid " + T.accent), padding: "5px 12px", fontSize: 12 }}>
+                🗑 Видалити весь цикл {range.n}
+              </button>
+            </div>
+          )}
+
+          {/* Деталь дня (перегляд + видалення) */}
+          {focusDay && (
+            <div style={{ marginTop: 12, borderTop: "1px solid " + T.line, paddingTop: 12 }}>
+              <div style={{ display: "flex", justifyContent: "space-between", alignItems: "baseline", flexWrap: "wrap", gap: 6 }}>
+                <div style={{ fontFamily: T.serif, fontSize: 18, fontWeight: 700 }}>{fullDate(focusDay)}{isWeekend(focusDay) && <span style={{ fontSize: 12, color: T.muted, fontFamily: T.sans }}> · вихідний</span>}</div>
+                <div style={{ fontSize: 13, color: T.muted }}>Разом: <b>{fmt((entries[focusDay] || []).reduce((s, e) => s + e.mins, 0))}</b>
+                  <button onClick={() => setFocusDay(null)} style={{ border: "none", background: "transparent", color: T.muted, cursor: "pointer", marginLeft: 10 }}>✕</button>
+                </div>
+              </div>
+              {(entries[focusDay] || []).length === 0
+                ? <div style={{ color: T.muted, fontSize: 13, marginTop: 8 }}>Активностей ще немає.</div>
+                : <div style={{ marginTop: 10, display: "flex", flexDirection: "column", gap: 6 }}>
+                    {(entries[focusDay] || []).map((e) => (
+                      <div key={e.id} style={{ display: "flex", alignItems: "center", gap: 10, background: OBJECTIVES[e.obj].soft, borderRadius: 6, padding: "8px 12px" }}>
+                        <span style={{ width: 10, height: 10, borderRadius: 2, background: OBJECTIVES[e.obj].color, flexShrink: 0 }} />
+                        <div style={{ flex: 1, minWidth: 0 }}>
+                          <div style={{ fontSize: 14, fontWeight: 600 }}>{e.name}</div>
+                          <div style={{ fontSize: 12, color: T.muted }}>{e.obj} · {OBJECTIVES[e.obj].title} · {fmt(e.mins)}</div>
+                        </div>
+                        <button onClick={() => removeEntry(focusDay, e.id)} title="Видалити цю активність"
+                          style={{ ...btn("transparent", T.accent, "1px solid " + T.accent), padding: "5px 10px", flexShrink: 0 }}>✕ видалити</button>
+                      </div>
+                    ))}
+                  </div>}
+              <div style={{ display: "flex", gap: 8, flexWrap: "wrap", marginTop: 10 }}>
+                <button onClick={() => { setEntryDate(focusDay); setDateWarn(""); if (formRef.current) formRef.current.scrollIntoView({ behavior: "smooth", block: "center" }); }}
+                  style={btn(T.card, T.primary, "1px solid " + T.primary)}>
+                  Внести активність на цей день ↓
+                </button>
+                {(entries[focusDay] || []).length > 0 && (
+                  <button onClick={() => removeDay(focusDay)} style={btn(T.accent, "#fff")}>
+                    🗑 Видалити всі за {shortDate(focusDay)}
+                  </button>
+                )}
+              </div>
+            </div>
+          )}
+        </div>
+
+        {/* ── БЛОК 3 · Внести активність ── */}
+        <div ref={formRef} style={{ background: T.card, border: "1px solid " + T.primary, borderLeft: "5px solid " + T.primary, borderRadius: 4, padding: 20, marginBottom: 14 }}>
+            <div style={{ ...kicker, marginBottom: 12 }}>3 · Внести активність</div>
+            <div style={{ display: "flex", gap: 10, flexWrap: "wrap", alignItems: "flex-start" }}>
+              <div style={{ flex: "0 0 auto" }}>
+                <div style={{ fontSize: 12, color: T.muted, marginBottom: 4 }}>Дата (будь-який день, включно з вихідними)</div>
+                <input type="date" value={entryDate} min={PERIODS[0].start} max={PERIODS[2].end}
+                  onChange={(e) => {
+                    const v = e.target.value; setEntryDate(v);
+                    if (!v) { setDateWarn(""); return; }
+                    if (v < PERIODS[0].start || v > PERIODS[2].end) setDateWarn("Дата поза періодом 25.05–25.08."); else setDateWarn("");
+                  }}
+                  style={{ padding: "9px 12px", borderRadius: 8, border: "1px solid " + (dateWarn ? T.accent : T.line), fontSize: 14, background: "#fff", outline: "none" }} />
+                {entryDate && isWeekend(entryDate) && !dateWarn && <div style={{ fontSize: 12, color: T.muted, marginTop: 4 }}>Вихідний — це ок.</div>}
+              </div>
+              <div style={{ flex: "1 1 260px" }}>
+                <div style={{ fontSize: 12, color: T.muted, marginBottom: 4 }}>Назва активності прописом</div>
+                <input value={name} onChange={(e) => setName(e.target.value)}
+                  onKeyDown={(e) => { if (e.key === "Enter" && !dateWarn) addEntryTo(entryDate); }}
+                  placeholder="Напр.: Зустріч із ДОЗ Львівської ОВА"
+                  style={{ width: "100%", padding: "10px 12px", borderRadius: 8, border: "1px solid " + T.line, fontSize: 14, outline: "none", background: "#fff" }} />
+              </div>
+            </div>
+            {dateWarn && <div style={{ fontSize: 12, color: T.accent, marginTop: 6, fontWeight: 600 }}>{dateWarn}</div>}
+
+            <div style={{ display: "flex", gap: 8, marginTop: 12, flexWrap: "wrap" }}>
+              {OBJ_KEYS.map((k) => {
+                const o = OBJECTIVES[k]; const active = obj === k;
+                return (
+                  <button key={k} onClick={() => setObj(k)}
+                    style={{ padding: "8px 14px", borderRadius: 999, cursor: "pointer", border: "1.5px solid " + (active ? o.color : T.line), background: active ? o.soft : T.card, color: active ? o.color : T.muted, fontSize: 13, fontWeight: 700 }}>
+                    {k} · {o.title}
+                  </button>
+                );
+              })}
+            </div>
+
+            <div style={{ marginTop: 12 }}>
+              <div style={{ display: "flex", justifyContent: "space-between", fontSize: 13, marginBottom: 4 }}>
+                <span style={{ color: T.muted }}>Тривалість</span><b>{fmt(mins)}</b>
+              </div>
+              <input type="range" min={15} max={DUR_MAX} step={15} value={mins} onChange={(e) => setMins(Number(e.target.value))} style={{ width: "100%", accentColor: OBJECTIVES[obj].color }} />
+              <div style={{ display: "flex", justifyContent: "space-between", fontSize: 11, color: "#AFAB9C" }}><span>15 хв</span><span>8 год</span></div>
+            </div>
+
+            <button onClick={() => addEntryTo(entryDate)} disabled={!name.trim() || !entryDate || !!dateWarn}
+              style={{ ...btn(name.trim() && entryDate && !dateWarn ? T.primary : "#C4CBC2", "#fff"), marginTop: 12, cursor: name.trim() && entryDate && !dateWarn ? "pointer" : "not-allowed" }}>
+              Додати активність
+            </button>
+        </div>
+
+        {/* ── БЛОК 4 · Дані: зберегти й залити (іде останнім) ── */}
+        <div style={{ background: T.card, border: "1px solid " + T.line, borderLeft: "5px solid " + T.ink, borderRadius: 4, padding: 20, marginBottom: 14 }}>
+          <div style={{ ...kicker, marginBottom: 4 }}>4 · Дані: зберегти й залити</div>
+          <div style={{ fontSize: 12, color: T.muted, marginBottom: 12 }}>
+            Борд відкритий на редагування для всіх, хто має посилання, — попередь керівників не вносити й не видаляти дані. Для страховки час від часу зберігай собі копію: Excel — як звіт-таблицю, data.json — як повний бекап для відновлення.
+          </div>
+
+          <div style={{ display: "flex", gap: 8, flexWrap: "wrap", alignItems: "center" }}>
+            <button onClick={exportXlsx} style={btn(T.primary, "#fff")}>⬇ Зберегти Excel · {scope === "all" ? "весь період" : "цикл " + range.n}</button>
+            <button onClick={exportJson} style={btn(T.card, T.ink, "1px solid " + T.ink)}>⬇ Зберегти data.json (повна копія)</button>
+            <button onClick={() => xlsxFileRef.current && xlsxFileRef.current.click()} style={btn(T.card, T.ink, "1px solid " + T.line)}>⬆ Залити з Excel</button>
+            <button onClick={() => jsonFileRef.current && jsonFileRef.current.click()} style={btn(T.card, T.muted, "1px solid " + T.line)}>⬆ Відновити з data.json</button>
+            <button onClick={exportTemplate} style={{ border: "none", background: "transparent", color: T.muted, fontSize: 12, cursor: "pointer", textDecoration: "underline" }}>шаблон Excel</button>
+            <input ref={jsonFileRef} type="file" accept="application/json,.json" style={{ display: "none" }}
+              onChange={(e) => { if (e.target.files && e.target.files[0]) importJson(e.target.files[0]); e.target.value = ""; }} />
+            <input ref={xlsxFileRef} type="file" accept=".xlsx,.xls,.csv" style={{ display: "none" }}
+              onChange={(e) => { if (e.target.files && e.target.files[0]) importXlsx(e.target.files[0]); e.target.value = ""; }} />
+          </div>
+          <div style={{ fontSize: 12, color: T.muted, marginTop: 8 }}>
+            «Залити з Excel» додає активності з таблиці до наявних. «Відновити з data.json» замінює всі дані повною копією з файлу. Окремі записи, дні чи цілий цикл видаляй кнопками ✕ / 🗑 у блоках 1 і 2 вище.
+          </div>
+
+          <div style={{ marginTop: 14, paddingTop: 14, borderTop: "1px solid " + T.line }}>
+            <div style={{ display: "flex", gap: 8, flexWrap: "wrap", alignItems: "center" }}>
+              <button onClick={publishGh} disabled={publishing} style={btn(hasUnpublished ? T.primary : "#8FA79B", "#fff")}>
+                {publishing ? "Публікація…" : "⬆ Опублікувати для керівників"}
+              </button>
+              <button onClick={() => setGhOpen((v) => !v)} style={btn(T.card, T.muted, "1px solid " + T.line)}>⚙ Налаштування публікації</button>
+            </div>
+            <div style={{ fontSize: 12, color: T.muted, marginTop: 8 }}>
+              Публікація оновлює data.json на GitHub, щоб керівники бачили свіжі дані за посиланням. Працює лише з твоїм токеном, який збережений тільки у твоєму браузері.
+            </div>
+            {ghOpen && <GhSettings cfg={ghCfg} onSave={(c) => { saveGhCfg(c); setGhOpen(false); }} onClose={() => setGhOpen(false)} />}
+          </div>
+        </div>
+
+        <div style={{ textAlign: "center", color: "#A9A695", fontSize: 12, marginTop: 20, borderTop: "1px solid " + T.line, paddingTop: 14 }}>
+          Board Member CMA for Strategic Relations &amp; Advocacy · Картка найму v7 · <span style={{ letterSpacing: "0.1em" }}>CMA UKRAINE</span>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+// ─── Форма налаштувань публікації GitHub ───
+function GhSettings({ cfg, onSave, onClose }) {
+  const [repo, setRepo] = useState((cfg && cfg.repo) || "");
+  const [branch, setBranch] = useState((cfg && cfg.branch) || "main");
+  const [token, setToken] = useState((cfg && cfg.token) || "");
+  const inp = { width: "100%", padding: "9px 12px", borderRadius: 8, border: "1px solid " + T.line, fontSize: 14, background: "#fff", outline: "none", marginTop: 4 };
+  return (
+    <div style={{ marginTop: 12, background: T.primarySoft, border: "1px solid " + T.line, borderRadius: 6, padding: 14 }}>
+      <div style={{ fontSize: 13, fontWeight: 700, marginBottom: 8, color: T.primary }}>Налаштування публікації на GitHub</div>
+      <div style={{ fontSize: 12, color: T.muted, marginBottom: 10 }}>
+        Дані зберігаються лише у твоєму браузері й нікуди не передаються, окрім GitHub під час публікації. Токен потрібен із правом «Contents: Read and write» на цей репозиторій.
+      </div>
+      <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
+        <label style={{ fontSize: 12, color: T.ink }}>Репозиторій (логін/назва)
+          <input value={repo} onChange={(e) => setRepo(e.target.value.trim())} placeholder="pavlo-hrulenko/activity-board" style={inp} /></label>
+        <label style={{ fontSize: 12, color: T.ink }}>Гілка
+          <input value={branch} onChange={(e) => setBranch(e.target.value.trim())} placeholder="main" style={inp} /></label>
+        <label style={{ fontSize: 12, color: T.ink }}>Персональний токен (fine-grained PAT)
+          <input value={token} onChange={(e) => setToken(e.target.value.trim())} type="password" placeholder="github_pat_…" style={inp} /></label>
+      </div>
+      <div style={{ display: "flex", gap: 8, marginTop: 12 }}>
+        <button onClick={() => onSave({ repo, branch, token, path: "data.json" })} disabled={!repo || !token} style={btn(repo && token ? T.primary : "#C4CBC2", "#fff")}>Зберегти</button>
+        <button onClick={onClose} style={btn(T.card, T.muted, "1px solid " + T.line)}>Скасувати</button>
+      </div>
+    </div>
+  );
+}
+
+ReactDOM.createRoot(document.getElementById("root")).render(<Board />);
+</script>
+</body>
+</html>
