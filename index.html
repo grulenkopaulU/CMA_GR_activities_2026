@@ -59,20 +59,24 @@ const SETS = {
     label: "Нові цілі",
     keys: ["O1", "O2"],
     obj: {
-      O1: { color: "#E8963B", soft: "#FBEFDD", title: "GR із нац. та локальною владою · впізнаваність ХМА", target: 20,
+      O1: { color: "#E8963B", soft: "#FBEFDD", title: "GR із нац. та локальною владою · впізнаваність ХМА", target: 20, targetH: 8,
             report: "Розбудувати GR відносини з національною та локальною владою з метою впізнаваності ХМА" },
-      O2: { color: "#2E62CE", soft: "#E4EDFC", title: "Розвиток команд ХМА в GR · GR завдання проєктів", target: 80,
+      O2: { color: "#2E62CE", soft: "#E4EDFC", title: "Розвиток команд ХМА в GR · GR завдання проєктів", target: 80, targetH: 32,
             report: "Розвиток кожної команди ХМА в частині GR, реалізація GR завдань кожного проекту ХМА" },
     },
   },
 };
 
 const PERIODS = [
-  { id: "p1", n: 1, set: "A", label: "Погоджено · 25.05–07.07", short: "Погоджений період", start: "2026-05-25", end: "2026-07-07", file: "pogodzheno", paid: true },
-  { id: "p2", n: 2, set: "B", label: "Липень · 08.07–31.07", short: "Липень", start: "2026-07-08", end: "2026-07-31", file: "lypen" },
-  { id: "p3", n: 3, set: "B", label: "Серпень · 01.08–31.08", short: "Серпень", start: "2026-08-01", end: "2026-08-31", file: "serpen" },
+  { id: "p1", n: 1, set: "A", label: "25.05–07.07", short: "25.05–07.07", start: "2026-05-25", end: "2026-07-07", file: "period-1", sheet: "25.05-07.07" },
+  { id: "p2", n: 2, set: "B", label: "Липень · 08.07–31.07", short: "Липень", start: "2026-07-08", end: "2026-07-31", file: "lypen", sheet: "Липень 2026" },
+  { id: "p3", n: 3, set: "B", label: "Серпень", short: "Серпень", start: "2026-08-01", end: "2026-08-31", file: "serpen", sheet: "Серпень 2026" },
+  { id: "p4", n: 4, set: "B", label: "Вересень", short: "Вересень", start: "2026-09-01", end: "2026-09-30", file: "veresen", sheet: "Вересень 2026" },
+  { id: "p5", n: 5, set: "B", label: "Жовтень", short: "Жовтень", start: "2026-10-01", end: "2026-10-31", file: "zhovten", sheet: "Жовтень 2026" },
+  { id: "p6", n: 6, set: "B", label: "Листопад", short: "Листопад", start: "2026-11-01", end: "2026-11-30", file: "lystopad", sheet: "Листопад 2026" },
+  { id: "p7", n: 7, set: "B", label: "Грудень", short: "Грудень", start: "2026-12-01", end: "2026-12-31", file: "gruden", sheet: "Грудень 2026" },
 ];
-const RANGE_START = PERIODS[0].start, RANGE_END = PERIODS[2].end;
+const RANGE_START = PERIODS[0].start, RANGE_END = PERIODS[PERIODS.length - 1].end;
 
 function periodOf(iso) { return PERIODS.find((p) => iso >= p.start && iso <= p.end) || null; }
 function setOf(iso) { const p = periodOf(iso); return p ? SETS[p.set] : SETS.B; }
@@ -84,7 +88,7 @@ function objDef(iso, key) {
 const MONTH_LIMIT = 40 * 60;     // 40 год на місячний період нових цілей
 const DAY_MAX = 8 * 60;          // до 8 год на день
 const DUR_MAX = 8 * 60;          // ліміт повзунка
-const CHART_H = 120;
+const CHART_H = 200;             // висота графіка навантаження
 const LS_KEY = "cma-gr-board-site-v2";
 const LS_GH = "cma-gr-gh-cfg";
 
@@ -107,6 +111,8 @@ function fmt(mins) {
   return m + " хв";
 }
 function shortDate(iso) { const d = new Date(iso + "T00:00:00"); return d.getDate() + " " + MONTHS_UA[d.getMonth()]; }
+const WD_UA = ["нд","пн","вт","ср","чт","пт","сб"];
+function wdShort(iso) { return WD_UA[new Date(iso + "T00:00:00").getDay()]; }
 function fullDate(iso) {
   const d = new Date(iso + "T00:00:00");
   const names = ["Неділя","Понеділок","Вівторок","Середа","Четвер","П'ятниця","Субота"];
@@ -183,8 +189,8 @@ const DEFAULT_ENTRIES = {
   },
   {
    "id": "seed006",
-   "name": "Сніданок Регіна (Київ) - обмін інформацією щодо побудови GR треку на 3 міс",
-   "obj": "O3",
+   "name": "Робочий сніданок Регіна (Київ)",
+   "obj": "O2",
    "mins": 60
   }
  ],
@@ -267,7 +273,7 @@ const DEFAULT_ENTRIES = {
  "2026-06-25": [
   {
    "id": "seed017",
-   "name": "Гданськ: 1 год",
+   "name": "Гданськ Ukraine Recovery Conference",
    "obj": "O1",
    "mins": 60
   }
@@ -275,7 +281,7 @@ const DEFAULT_ENTRIES = {
  "2026-06-26": [
   {
    "id": "seed018",
-   "name": "Гданськ: 1 год",
+   "name": "Гданськ Ukraine Recovery Conference",
    "obj": "O1",
    "mins": 60
   }
@@ -325,8 +331,115 @@ const DEFAULT_ENTRIES = {
    "obj": "O2",
    "mins": 60
   }
+ ],
+ "2026-07-08": [
+  {
+   "id": "july000",
+   "name": "Тріо зустріч",
+   "obj": "O2",
+   "mins": 150
+  }
+ ],
+ "2026-07-10": [
+  {
+   "id": "july001",
+   "name": "Регіна & Павло огляд GR активностей",
+   "obj": "O2",
+   "mins": 60
+  }
+ ],
+ "2026-07-13": [
+  {
+   "id": "july002",
+   "name": "Вінниця Круглий стіл: планування",
+   "obj": "O2",
+   "mins": 30
+  }
+ ],
+ "2026-07-14": [
+  {
+   "id": "july003",
+   "name": "Михайло & Павло one-to-one",
+   "obj": "O2",
+   "mins": 60
+  }
+ ],
+ "2026-07-15": [
+  {
+   "id": "july004",
+   "name": "Аналітична робота з даними",
+   "obj": "O2",
+   "mins": 120
+  }
+ ],
+ "2026-07-16": [
+  {
+   "id": "july005",
+   "name": "Круглий Стіл Вінниця: планування",
+   "obj": "O2",
+   "mins": 30
+  }
+ ],
+ "2026-07-17": [
+  {
+   "id": "july006",
+   "name": "Макс Туркевич: кава",
+   "obj": "O1",
+   "mins": 60
+  }
+ ],
+ "2026-07-20": [
+  {
+   "id": "july007",
+   "name": "Вінниця Круглий Стіл: запрошення гостей",
+   "obj": "O2",
+   "mins": 60
+  }
+ ],
+ "2026-07-21": [
+  {
+   "id": "july008",
+   "name": "ВСА: підготовка GR map",
+   "obj": "O2",
+   "mins": 60
+  }
+ ],
+ "2026-07-22": [
+  {
+   "id": "july009",
+   "name": "Вінниця Круглий стіл: синхронізація планування",
+   "obj": "O2",
+   "mins": 30
+  }
+ ],
+ "2026-07-23": [
+  {
+   "id": "july010",
+   "name": "Підготовка до модерування Круглого Столу Вінниця",
+   "obj": "O2",
+   "mins": 30
+  }
+ ],
+ "2026-07-24": [
+  {
+   "id": "july011",
+   "name": "Вінниця Круглий стіл",
+   "obj": "O2",
+   "mins": 480
+  }
+ ],
+ "2026-07-27": [
+  {
+   "id": "july012",
+   "name": "Аналітична робота + підготовка звіту",
+   "obj": "O2",
+   "mins": 60
+  }
  ]
 };
+
+/* Мітка вбудованих даних: борд обере найсвіжіше з {локальні, опубліковані, вбудовані} */
+const SEED_TS = 1785931484163;
 
 // ─── Сховище ───
 async function loadAll() {
@@ -334,8 +447,13 @@ async function loadAll() {
   try { const r = await fetch("data.json?nocache=" + Date.now()); if (r.ok) published = await r.json(); } catch (e) {}
   try { const raw = localStorage.getItem(LS_KEY); if (raw) local = JSON.parse(raw); } catch (e) {}
   const pu = (published && published.updatedAt) || 0;
-  const lu = (local && local.updatedAt) || 0;
-  const chosen = (lu > pu ? local : published) || { updatedAt: 1, entries: DEFAULT_ENTRIES };
+  const candidates = [
+    { updatedAt: SEED_TS, entries: DEFAULT_ENTRIES },
+    published && published.entries ? published : null,
+    local && local.entries ? local : null,
+  ].filter(Boolean);
+  candidates.sort((a, b) => (b.updatedAt || 0) - (a.updatedAt || 0));
+  const chosen = candidates[0];
   return { entries: chosen.entries || {}, updatedAt: chosen.updatedAt || 0, publishedAt: pu };
 }
 function saveLocal(entries, updatedAt) {
@@ -434,7 +552,7 @@ function Board() {
   }, []);
 
   const range = useMemo(() => {
-    if (scope === "all") return { start: RANGE_START, end: RANGE_END, label: "Весь період · 25.05–31.08", file: "ves-period" };
+    if (scope === "all") return { start: RANGE_START, end: RANGE_END, label: "Весь період · 25.05–31.12", file: "ves-period" };
     const p = PERIODS.find((x) => x.id === scope);
     return { start: p.start, end: p.end, label: p.label, file: p.file, n: p.n, set: p.set, paid: p.paid, short: p.short };
   }, [scope]);
@@ -444,11 +562,12 @@ function Board() {
   const todayISO = toISO(new Date());
 
   const stats = useMemo(() => computeStats(entries, daySet), [entries, daySet]);
-  // Для «Весь період»: окремо погоджений період (цілі A) та нові цілі (B = p2+p3)
+  // Для «Весь період»: окремо період 25.05–07.07 (цілі A) та нові цілі (B = усі місяці далі)
   const statsA = useMemo(() => computeStats(entries, new Set(allDays(PERIODS[0].start, PERIODS[0].end))), [entries]);
-  const statsB = useMemo(() => computeStats(entries, new Set(allDays(PERIODS[1].start, PERIODS[2].end))), [entries]);
-  // Порівняння: Серпень vs Липень (однакові нові цілі)
-  const prevPeriod = scope === "p3" ? PERIODS[1] : null;
+  const statsB = useMemo(() => computeStats(entries, new Set(allDays(PERIODS[1].start, PERIODS[PERIODS.length - 1].end))), [entries]);
+  // Порівняння: місяць vs попередній місяць (однакові нові цілі, тому від серпня)
+  const scopeIdx = PERIODS.findIndex((p) => p.id === scope);
+  const prevPeriod = scopeIdx >= 2 ? PERIODS[scopeIdx - 1] : null;
   const prevStats = useMemo(() => {
     if (!prevPeriod) return null;
     return computeStats(entries, new Set(allDays(prevPeriod.start, prevPeriod.end)));
@@ -471,18 +590,39 @@ function Board() {
 
   const hasUnpublished = updatedAt > publishedAt;
   const daysWithEntries = days.filter((iso) => (entries[iso] || []).length > 0);
+  const [editing, setEditing] = useState(null);   // { iso, id } — активність у режимі виправлення
 
   // ─── Мутації ───
+  const startEdit = (iso, e) => {
+    setEditing({ iso, id: e.id });
+    setEntryDate(iso); setName(e.name); setObj(e.obj); setMins(e.mins); setDateWarn("");
+    if (formRef.current && formRef.current.scrollIntoView) formRef.current.scrollIntoView({ behavior: "smooth", block: "center" });
+  };
+  const cancelEdit = () => { setEditing(null); setName(""); setMins(60); };
   const addEntryTo = (iso) => {
     const trimmed = name.trim();
     if (!trimmed || !iso) return;
     const s = setOf(iso);
     const useObj = s.keys.includes(obj) ? obj : s.keys[s.keys.length - 1];
-    const entry = { id: Date.now().toString(36) + Math.random().toString(36).slice(2, 6), name: trimmed, obj: useObj, mins };
-    mutate((prev) => { const next = Object.assign({}, prev); next[iso] = (prev[iso] || []).concat([entry]); return next; });
+    if (editing) {
+      const keepId = editing.id, fromIso = editing.iso;
+      const entry = { id: keepId, name: trimmed, obj: useObj, mins };
+      mutate((prev) => {
+        const next = Object.assign({}, prev);
+        const cleaned = (prev[fromIso] || []).filter((e) => e.id !== keepId);
+        if (cleaned.length) next[fromIso] = cleaned; else delete next[fromIso];
+        next[iso] = (next[iso] || []).concat([entry]);
+        return next;
+      });
+      setEditing(null);
+    } else {
+      const entry = { id: Date.now().toString(36) + Math.random().toString(36).slice(2, 6), name: trimmed, obj: useObj, mins };
+      mutate((prev) => { const next = Object.assign({}, prev); next[iso] = (prev[iso] || []).concat([entry]); return next; });
+    }
     setLastAddedIso(iso); setName(""); setMins(60);
   };
   const removeEntry = (iso, id) => {
+    if (editing && editing.id === id) setEditing(null);
     mutate((prev) => {
       const list = (prev[iso] || []).filter((e) => e.id !== id);
       const next = Object.assign({}, prev);
@@ -579,16 +719,15 @@ function Board() {
     const wb = XLSX.utils.book_new();
     if (scope === "p1") {
       XLSX.utils.book_append_sheet(wb, rawSheet(PERIODS[0].start, PERIODS[0].end), "Активності");
-    } else if (scope === "p2" || scope === "p3") {
+    } else if (scope !== "all") {
       const p = PERIODS.find((x) => x.id === scope);
-      XLSX.utils.book_append_sheet(wb, reportSheet([{ label: "За період " + dd(p.start) + " - " + dd(p.end) + ":", start: p.start, end: p.end }]),
-        (p.id === "p2" ? "Липень 2026" : "Серпень 2026"));
+      XLSX.utils.book_append_sheet(wb, reportSheet([{ label: "За період " + dd(p.start) + " - " + dd(p.end) + ":", start: p.start, end: p.end }]), p.sheet);
     } else {
-      XLSX.utils.book_append_sheet(wb, rawSheet(PERIODS[0].start, PERIODS[0].end), "Погоджений період");
-      XLSX.utils.book_append_sheet(wb, reportSheet([
-        { label: "За період " + dd(PERIODS[1].start) + " - " + dd(PERIODS[1].end) + ":", start: PERIODS[1].start, end: PERIODS[1].end },
-        { label: "За період " + dd(PERIODS[2].start) + " - " + dd(PERIODS[2].end) + ":", start: PERIODS[2].start, end: PERIODS[2].end },
-      ]), "Звіт з 08.07");
+      XLSX.utils.book_append_sheet(wb, rawSheet(PERIODS[0].start, PERIODS[0].end), PERIODS[0].sheet);
+      const hasData = (p) => allDays(p.start, p.end).some((iso) => (entries[iso] || []).length);
+      let bSecs = PERIODS.slice(1).filter(hasData);
+      if (!bSecs.length) bSecs = [PERIODS[1]];
+      XLSX.utils.book_append_sheet(wb, reportSheet(bSecs.map((p) => ({ label: "За період " + dd(p.start) + " - " + dd(p.end) + ":", start: p.start, end: p.end }))), "Звіт з 08.07");
     }
     XLSX.writeFile(wb, "gr-aktyvnosti_" + range.file + ".xlsx");
   };
@@ -627,7 +766,7 @@ function Board() {
           const mn = Math.round(Number(row[ci.mins]));
           let why = null;
           if (!iso) why = "незрозуміла дата";
-          else if (iso < RANGE_START || iso > RANGE_END) why = "дата поза періодом 25.05–31.08";
+          else if (iso < RANGE_START || iso > RANGE_END) why = "дата поза періодом 25.05–31.12";
           if (!why && !o) why = "тип має бути O1, O2 або O3";
           if (!why && !setOf(iso).keys.includes(o)) why = "ціль " + o + " не діє в періоді цієї дати (після 07.07 — лише O1 та O2 нових цілей)";
           if (!why && !nm) why = "порожня назва";
@@ -697,23 +836,27 @@ function Board() {
           const actualPct = gStats.total ? Math.round((m / gStats.total) * 100) : 0;
           const code = grp + ":" + k;
           const isOpen = openObj === code;
+          const targetMins = o.targetH ? o.targetH * 60 : null;   // цільові години (нові цілі)
+          const scaleMax = Math.max(maxM, targetMins || 0);
           return (
             <button key={code} onClick={() => setOpenObj(isOpen ? null : code)}
               style={{ textAlign: "left", cursor: "pointer", background: isOpen ? o.soft : "transparent",
                 border: "1px solid " + (isOpen ? o.color : "transparent"), borderRadius: 8, padding: "10px 12px" }}>
               <div style={{ display: "flex", justifyContent: "space-between", flexWrap: "wrap", gap: 4, marginBottom: 6 }}>
                 <span style={{ fontSize: 14, fontWeight: 700, color: o.color }}>{k} · {o.title}</span>
-                <span style={{ fontSize: 13 }}><b>{fmt(m)}</b> <span style={{ color: T.muted }}>· {actualPct}% (ціль {o.target}%)</span></span>
+                <span style={{ fontSize: 13 }}><b>{fmt(m)}</b> <span style={{ color: T.muted }}>· {actualPct}%{targetMins ? " (ціль " + o.targetH + " год · " + o.target + "%)" : " (ціль " + o.target + "%)"}</span></span>
               </div>
               <div style={{ position: "relative", height: 16, background: "#E9EFFA", borderRadius: 4, overflow: "hidden" }}>
-                <div style={{ position: "absolute", top: 0, left: 0, bottom: 0, width: ((m / maxM) * 100) + "%", background: o.color, transition: "width .3s" }} />
-                {gStats.total > 0 && (
-                  <div style={{ position: "absolute", top: 0, bottom: 0, left: ((o.target / 100) * (gStats.total / maxM) * 100) + "%", width: 2, background: T.ink, opacity: 0.45 }} title={"Ціль " + o.target + "%"} />
-                )}
+                <div style={{ position: "absolute", top: 0, left: 0, bottom: 0, width: ((m / scaleMax) * 100) + "%", background: o.color, transition: "width .3s" }} />
+                {targetMins ? (
+                  <div style={{ position: "absolute", top: 0, bottom: 0, left: ((targetMins / scaleMax) * 100) + "%", width: 2, background: T.ink, opacity: 0.45 }} title={"Ціль " + o.targetH + " год"} />
+                ) : (gStats.total > 0 && (
+                  <div style={{ position: "absolute", top: 0, bottom: 0, left: ((o.target / 100) * (gStats.total / scaleMax) * 100) + "%", width: 2, background: T.ink, opacity: 0.45 }} title={"Ціль " + o.target + "%"} />
+                ))}
               </div>
               {showPrev && prevStats && (
                 <div style={{ fontSize: 12, marginTop: 5, color: T.muted }}>
-                  vs Липень ({fmt(prevStats.byObj[k])}): {deltaView(m, prevStats.byObj[k])}
+                  vs {prevPeriod.short} ({fmt(prevStats.byObj[k])}): {deltaView(m, prevStats.byObj[k])}
                 </div>
               )}
             </button>
@@ -745,7 +888,7 @@ function Board() {
               Борд GR активностей ХМАУ
             </h1>
             <div style={{ fontSize: 13.5, opacity: 0.92 }}>
-              Strategic Relations &amp; Advocacy · 25.05 — 31.08.2026
+              Strategic Relations &amp; Advocacy · 25.05 — 31.12.2026
             </div>
           </div>
         </div>
@@ -775,27 +918,26 @@ function Board() {
         <div style={cardStyle}>
           <div style={{ display: "flex", justifyContent: "space-between", alignItems: "baseline", flexWrap: "wrap", gap: 6 }}>
             <div style={kicker}>1 · Час по цілях · {range.label}</div>
-            <div style={{ fontSize: 13, color: scope !== "all" && !range.paid && stats.total > MONTH_LIMIT ? T.accent : T.muted }}>
+            <div style={{ fontSize: 13, color: scope !== "all" && scope !== "p1" && stats.total > MONTH_LIMIT ? T.accent : T.muted }}>
               Разом <b style={{ color: T.ink }}>{fmt(stats.total)}</b>
-              {scope === "p1" && <span> · погоджено й оплачено</span>}
-              {(scope === "p2" || scope === "p3") && <span> із {MONTH_LIMIT / 60} год{stats.total > MONTH_LIMIT && " · перевищено"}</span>}
-              {prevStats && <span> · Липень: {fmt(prevStats.total)} {deltaView(stats.total, prevStats.total)}</span>}
+              {scope !== "all" && scope !== "p1" && <span> із {MONTH_LIMIT / 60} год{stats.total > MONTH_LIMIT && " · перевищено"}</span>}
+              {prevStats && <span> · {prevPeriod.short}: {fmt(prevStats.total)} {deltaView(stats.total, prevStats.total)}</span>}
             </div>
           </div>
 
           {scope === "all" ? (
             <div style={{ marginTop: 12 }}>
-              {groupHead("Погоджений період · 25.05–07.07 · погоджено й оплачено", "Разом " + fmt(statsA.total))}
+              {groupHead("Період 25.05–07.07", "Разом " + fmt(statsA.total))}
               {renderObjRows("A", statsA, "A", false)}
               <div style={{ borderTop: "1px dashed " + T.line, margin: "14px 0 10px" }} />
-              {groupHead("Нові цілі · 08.07–31.08", "Разом " + fmt(statsB.total))}
+              {groupHead("Нові цілі · 08.07–31.12", "Разом " + fmt(statsB.total))}
               {renderObjRows("B", statsB, "B", false)}
-              <div style={{ fontSize: 12, color: T.muted, marginTop: 8 }}>Оберіть «Серпень», щоб порівняти з липнем.</div>
+              <div style={{ fontSize: 12, color: T.muted, marginTop: 8 }}>Оберіть місяць від серпня, щоб порівняти його з попереднім місяцем.</div>
             </div>
           ) : (
             <div style={{ marginTop: 14 }}>
-              {renderObjRows(range.set, stats, scope, scope === "p3")}
-              {scope === "p2" && <div style={{ fontSize: 12, color: T.muted, marginTop: 8 }}>Порівняння з'явиться в «Серпні» — липень порівнюватиметься з ним як перший період нових цілей.</div>}
+              {renderObjRows(range.set, stats, scope, !!prevPeriod)}
+              {scope === "p2" && <div style={{ fontSize: 12, color: T.muted, marginTop: 8 }}>Порівняння з'явиться від серпня — кожен місяць порівнюватиметься з попереднім.</div>}
             </div>
           )}
 
@@ -814,6 +956,8 @@ function Board() {
                       <span style={{ fontSize: 12, fontWeight: 700, color: T.muted, width: 56, flexShrink: 0 }}>{shortDate(e.iso)}</span>
                       <div style={{ flex: 1, minWidth: 0, fontSize: 14, fontWeight: 600, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{e.name}</div>
                       <span style={{ fontSize: 13, fontWeight: 700, flexShrink: 0 }}>{fmt(e.mins)}</span>
+                      <button onClick={() => startEdit(e.iso, e)} title="Виправити цю активність"
+                        style={{ ...btn("transparent", T.primary, "1px solid " + T.primary), padding: "4px 9px", fontSize: 12, flexShrink: 0 }}>✎</button>
                       <button onClick={() => removeEntry(e.iso, e.id)} title="Видалити цю активність"
                         style={{ ...btn("transparent", T.accent, "1px solid " + T.accent), padding: "4px 9px", fontSize: 12, flexShrink: 0 }}>✕</button>
                     </div>
@@ -831,9 +975,10 @@ function Board() {
             <div style={{ fontSize: 13, color: T.muted }}>Активних днів: <b style={{ color: T.ink }}>{Object.keys(stats.byDay).length}</b> · шкала до {DAY_MAX / 60} год/день</div>
           </div>
 
-          <div ref={chartRef} style={{ overflowX: "auto", marginTop: 14, paddingBottom: 6 }}>
-            <div style={{ display: "flex", alignItems: "flex-end", gap: 2, height: CHART_H + 34, minWidth: days.length * 12 }}>
+          <div ref={chartRef} style={{ overflowX: scope === "all" ? "auto" : "hidden", marginTop: 14, paddingBottom: 6 }}>
+            <div style={{ display: "flex", alignItems: "flex-end", gap: scope === "all" ? 2 : 3, height: CHART_H + 50, minWidth: scope === "all" ? days.length * 12 : 0 }}>
               {days.map((iso) => {
+                const wide = scope !== "all";                      // період: на всю ширину сторінки
                 const d = stats.byDay[iso];
                 const total = d ? d.total : 0;
                 const barPx = Math.min(total / DAY_MAX, 1) * CHART_H;
@@ -843,21 +988,32 @@ function Board() {
                 const pStart = PERIODS.some((p) => p.start === iso);
                 return (
                   <div key={iso} onClick={() => setFocusDay(isFocus ? null : iso)}
-                    style={{ width: 10, cursor: "pointer", display: "flex", flexDirection: "column", alignItems: "center", justifyContent: "flex-end",
+                    style={{ width: wide ? "auto" : 10, flex: wide ? "1 1 0" : "0 0 auto", minWidth: 0,
+                      cursor: "pointer", display: "flex", flexDirection: "column", alignItems: "center", justifyContent: "flex-end",
                       height: "100%", position: "relative", borderLeft: pStart && iso !== RANGE_START ? "1px dashed " + T.primary : "none" }}
                     title={fullDate(iso) + (total ? " · " + fmt(total) : "")}>
                     {total > 0 ? (
-                      <div style={{ width: 8, height: Math.max(barPx, 3), display: "flex", flexDirection: "column-reverse", borderRadius: 2, overflow: "hidden", outline: isFocus ? "2px solid " + T.ink : "none" }}>
+                      <div style={{ width: wide ? "70%" : 8, maxWidth: 30, height: Math.max(barPx, 4), display: "flex", flexDirection: "column-reverse", borderRadius: 3, overflow: "hidden", outline: isFocus ? "2px solid " + T.ink : "none" }}>
                         {total > 0 && ["O1","O2","O3"].map((k) => d.byObj[k] > 0 && (
-                          <div key={k} style={{ height: Math.round((d.byObj[k] / total) * Math.max(barPx, 3)), background: objDef(iso, k).color }} />
+                          <div key={k} style={{ height: Math.round((d.byObj[k] / total) * Math.max(barPx, 4)), background: objDef(iso, k).color }} />
                         ))}
                       </div>
                     ) : (
-                      <div style={{ width: 8, height: 2, background: wknd ? "#C7D4EC" : T.line, borderRadius: 1, outline: isFocus ? "2px solid " + T.ink : "none" }} />
+                      <div style={{ width: wide ? "70%" : 8, maxWidth: 30, height: 3, background: wknd ? "#C7D4EC" : T.line, borderRadius: 2, outline: isFocus ? "2px solid " + T.ink : "none" }} />
                     )}
-                    <div style={{ fontSize: 8, color: isToday ? T.primary : wknd ? "#9FB0CE" : T.muted, fontWeight: isToday ? 800 : 400, marginTop: 3, transform: "rotate(-50deg)", whiteSpace: "nowrap", height: 24 }}>
-                      {shortDate(iso)}
-                    </div>
+                    {wide ? (
+                      <div style={{ marginTop: 5, textAlign: "center", lineHeight: 1.18, minWidth: 0 }}>
+                        <div style={{ fontSize: 10, color: isToday ? T.primary : wknd ? "#9FB0CE" : T.muted, fontWeight: isToday ? 800 : 600 }}>{wdShort(iso)}</div>
+                        <div style={{ fontSize: 11.5, color: isToday ? T.primary : wknd ? "#9FB0CE" : T.ink, fontWeight: isToday ? 800 : 600, whiteSpace: "nowrap" }}>
+                        {(() => { const d = new Date(iso + "T00:00:00"); const isB = d.getDate() === 1 || iso === range.start;
+                          return <span style={{ fontSize: isB ? 10 : 11.5 }}>{isB ? d.getDate() + "." + pad2(d.getMonth() + 1) : d.getDate()}</span>; })()}
+                        </div>
+                      </div>
+                    ) : (
+                      <div style={{ fontSize: 8, color: isToday ? T.primary : wknd ? "#9FB0CE" : T.muted, fontWeight: isToday ? 800 : 500, marginTop: 4, transform: "rotate(-50deg)", whiteSpace: "nowrap", height: 30 }}>
+                        {wdShort(iso)}, {shortDate(iso)}
+                      </div>
+                    )}
                   </div>
                 );
               })}
@@ -877,7 +1033,7 @@ function Board() {
                 ))}
               </div>
             )}
-            {(scope === "all" || scope === "p2" || scope === "p3") && (
+            {scope !== "p1" && (
               <div style={{ display: "flex", gap: 14, flexWrap: "wrap", alignItems: "center" }}>
                 {scope === "all" && <span style={{ fontSize: 11, color: T.muted, fontWeight: 700, textTransform: "uppercase", letterSpacing: "0.06em" }}>з 08.07:</span>}
                 {SETS.B.keys.map((k) => (
@@ -917,8 +1073,10 @@ function Board() {
                           <div style={{ fontSize: 14, fontWeight: 600 }}>{e.name}</div>
                           <div style={{ fontSize: 12, color: T.muted }}>{e.obj} · {objDef(focusDay, e.obj).title} · {fmt(e.mins)}</div>
                         </div>
+                        <button onClick={() => startEdit(focusDay, e)} title="Виправити цю активність"
+                          style={{ ...btn("transparent", T.primary, "1px solid " + T.primary), padding: "5px 10px", flexShrink: 0 }}>✎ виправити</button>
                         <button onClick={() => removeEntry(focusDay, e.id)} title="Видалити цю активність"
-                          style={{ ...btn("transparent", T.accent, "1px solid " + T.accent), padding: "5px 10px", flexShrink: 0 }}>✕ видалити</button>
+                          style={{ ...btn("transparent", T.accent, "1px solid " + T.accent), padding: "5px 10px", flexShrink: 0 }}>✕</button>
                       </div>
                     ))}
                   </div>}
@@ -937,9 +1095,14 @@ function Board() {
           )}
         </div>
 
-        {/* ── БЛОК 3 · Внести активність ── */}
-        <div ref={formRef} style={{ ...cardStyle, border: "1px solid " + T.primary, borderLeft: "5px solid " + T.primary }}>
-            <div style={{ ...kicker, marginBottom: 12 }}>3 · Внести активність</div>
+        {/* ── БЛОК 3 · Внести / виправити активність ── */}
+        <div ref={formRef} style={{ ...cardStyle, border: "1px solid " + (editing ? "#B4762A" : T.primary), borderLeft: "5px solid " + (editing ? "#B4762A" : T.primary) }}>
+            <div style={{ ...kicker, color: editing ? "#B4762A" : T.primary, marginBottom: 12 }}>{editing ? "3 · Виправити активність" : "3 · Внести активність"}</div>
+            {editing && (
+              <div style={{ background: "#FBF3E3", border: "1px solid #E8D5AC", borderRadius: 8, padding: "8px 12px", marginBottom: 12, fontSize: 13, color: "#7A5A1C" }}>
+                Виправляєш активність від <b>{shortDate(editing.iso)}</b>. Зміни дату, назву, ціль чи тривалість і натисни «Зберегти зміни» — запис оновиться (за потреби переїде на нову дату).
+              </div>
+            )}
             <div style={{ display: "flex", gap: 10, flexWrap: "wrap", alignItems: "flex-start" }}>
               <div style={{ flex: "0 0 auto" }}>
                 <div style={{ fontSize: 12, color: T.muted, marginBottom: 4 }}>Дата (будь-який день, включно з вихідними)</div>
@@ -947,7 +1110,7 @@ function Board() {
                   onChange={(e) => {
                     const v = e.target.value; setEntryDate(v);
                     if (!v) { setDateWarn(""); return; }
-                    if (v < RANGE_START || v > RANGE_END) setDateWarn("Дата поза періодом 25.05–31.08."); else setDateWarn("");
+                    if (v < RANGE_START || v > RANGE_END) setDateWarn("Дата поза періодом 25.05–31.12."); else setDateWarn("");
                   }}
                   style={{ padding: "9px 12px", borderRadius: 8, border: "1px solid " + (dateWarn ? T.accent : T.line), fontSize: 14, background: "#fff", outline: "none" }} />
                 {entryDate && isWeekend(entryDate) && !dateWarn && <div style={{ fontSize: 12, color: T.muted, marginTop: 4 }}>Вихідний — це ок.</div>}
@@ -963,7 +1126,7 @@ function Board() {
             {dateWarn && <div style={{ fontSize: 12, color: T.accent, marginTop: 6, fontWeight: 600 }}>{dateWarn}</div>}
 
             <div style={{ fontSize: 12, color: T.muted, margin: "12px 0 6px" }}>
-              {periodOf(entryDate) ? "Цілі періоду «" + periodOf(entryDate).short + "»" + (periodOf(entryDate).set === "A" ? " (погоджений період)" : " (нові цілі)") : "Цілі"}:
+              {periodOf(entryDate) ? "Цілі періоду «" + periodOf(entryDate).short + "»" : "Цілі"}:
             </div>
             <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
               {setOf(entryDate).keys.map((k) => {
@@ -985,10 +1148,15 @@ function Board() {
               <div style={{ display: "flex", justifyContent: "space-between", fontSize: 11, color: "#9FB0CE" }}><span>15 хв</span><span>8 год</span></div>
             </div>
 
-            <button onClick={() => addEntryTo(entryDate)} disabled={!name.trim() || !entryDate || !!dateWarn}
-              style={{ ...btn(name.trim() && entryDate && !dateWarn ? T.primary : "#B9C6DE", "#fff"), marginTop: 12, cursor: name.trim() && entryDate && !dateWarn ? "pointer" : "not-allowed" }}>
-              Додати активність
-            </button>
+            <div style={{ display: "flex", gap: 8, flexWrap: "wrap", marginTop: 12 }}>
+              <button onClick={() => addEntryTo(entryDate)} disabled={!name.trim() || !entryDate || !!dateWarn}
+                style={{ ...btn(name.trim() && entryDate && !dateWarn ? (editing ? "#B4762A" : T.primary) : "#B9C6DE", "#fff"), cursor: name.trim() && entryDate && !dateWarn ? "pointer" : "not-allowed" }}>
+                {editing ? "Зберегти зміни" : "Додати активність"}
+              </button>
+              {editing && (
+                <button onClick={cancelEdit} style={btn("transparent", T.muted, "1px solid " + T.line)}>Скасувати виправлення</button>
+              )}
+            </div>
         </div>
 
         {/* ── БЛОК 4 · Дані: зберегти й залити (іде останнім) ── */}
@@ -1028,7 +1196,7 @@ function Board() {
         </div>
 
         <div style={{ textAlign: "center", color: "#8FA0BE", fontSize: 12, marginTop: 20, borderTop: "1px solid " + T.line, paddingTop: 14 }}>
-          Board Member CMA for Strategic Relations &amp; Advocacy · Картка найму v8.1 · <span style={{ letterSpacing: "0.1em", color: T.primary, fontWeight: 700 }}>ХМА УКРАЇНИ</span>
+          Board Member CMA for Strategic Relations &amp; Advocacy · Картка найму v9.1 · <span style={{ letterSpacing: "0.1em", color: T.primary, fontWeight: 700 }}>ХМА УКРАЇНИ</span>
         </div>
       </div>
     </div>
